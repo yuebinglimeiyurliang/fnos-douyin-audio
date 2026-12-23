@@ -32,7 +32,7 @@ sys.path.insert(0, str(APP_DIR))
 import douyin  # noqa: E402
 
 APP_NAME = "douyin-audio"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
 WWW_DIR = APP_DIR / "www"
 VENDOR_DIR = APP_DIR / "vendor"
@@ -60,6 +60,8 @@ LOG_LOCK = threading.Lock()
 JOB_QUEUE: "queue.Queue[str]" = queue.Queue()
 MAX_BODY = 256 * 1024
 MAX_ACTIVE_JOBS = 3
+LOG_MAX_BYTES = 5 * 1024 * 1024
+TMP_MAX_AGE_SECONDS = 24 * 3600
 
 ENGINES = {"ffmpeg": "", "ytdlp": "", "ffmpeg_path": FFMPEG}
 
@@ -68,10 +70,83 @@ def log(message: str) -> None:
     line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{APP_NAME}] {message}\n"
     with LOG_LOCK:
         try:
+            # Keep the log bounded: rotate to app.log.1 once it exceeds LOG_MAX_BYTES.
+            if LOG_FILE.exists() and LOG_FILE.stat().st_size > LOG_MAX_BYTES:
+                backup = LOG_FILE.with_name(LOG_FILE.name + ".1")
+                backup.unlink(missing_ok=True)
+                LOG_FILE.replace(backup)
             with open(LOG_FILE, "a", encoding="utf-8") as fh:
                 fh.write(line)
         except OSError:
             pass
+
+
+def tmp_stats() -> dict:
+    """Size and file count of the temporary working directory."""
+    total = 0
+    count = 0
+    try:
+        for root, _dirs, files in os.walk(TMP_DIR):
+            for name in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, name))
+                    count += 1
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return {"size": total, "count": count, "path": str(TMP_DIR)}
+
+
+def cleanup_tmp(max_age_seconds: int = 0) -> dict:
+    """Delete temporary files older than *max_age_seconds* (0 = delete everything)."""
+    removed = 0
+    freed = 0
+    now = time.time()
+    try:
+        entries = list(TMP_DIR.iterdir())
+    except OSError:
+        return {"removed": 0, "freed": 0}
+    for entry in entries:
+        try:
+            if entry.is_dir():
+                newest = 0.0
+                for root, _dirs, files in os.walk(entry):
+                    for name in files:
+                        try:
+                            newest = max(newest, os.path.getmtime(os.path.join(root, name)))
+                        except OSError:
+                            pass
+                    try:
+                        newest = max(newest, os.path.getmtime(root))
+                    except OSError:
+                        pass
+                size = sum(
+                    os.path.getsize(os.path.join(root, name))
+                    for root, _dirs, files in os.walk(entry)
+                    for name in files
+                )
+                if max_age_seconds <= 0 or now - newest >= max_age_seconds:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+                    freed += size
+            else:
+                if max_age_seconds <= 0 or now - entry.stat().st_mtime >= max_age_seconds:
+                    size = entry.stat().st_size
+                    entry.unlink(missing_ok=True)
+                    removed += 1
+                    freed += size
+        except OSError:
+            continue
+    return {"removed": removed, "freed": freed}
+
+
+def has_active_jobs() -> bool:
+    with DB_LOCK, db_session() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM jobs WHERE status IN ('pending','running')"
+        ).fetchone()
+    return bool(row["c"])
 
 
 def _detect_engines() -> None:
@@ -123,6 +198,9 @@ def db_session():
 def init_storage() -> None:
     for directory in (DATA_DIR, OUTPUT_DIR, TMP_DIR):
         directory.mkdir(parents=True, exist_ok=True)
+    purged = cleanup_tmp(TMP_MAX_AGE_SECONDS)
+    if purged["removed"]:
+        log(f"startup cleanup removed {purged['removed']} stale temp item(s), freed {purged['freed']} bytes")
     with DB_LOCK, db_session() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(
@@ -468,11 +546,9 @@ def run_job(job_id: str) -> None:
             finished_at=int(time.time()),
         )
     finally:
-        try:
-            for leftover in TMP_DIR.glob(f"{job_id}*"):
-                leftover.unlink(missing_ok=True)
-        except OSError:
-            pass
+        # Remove stale leftovers from earlier crashed runs; current job files are
+        # already cleaned inside douyin.extract_audio().
+        cleanup_tmp(TMP_MAX_AGE_SECONDS)
 
 
 def worker_loop() -> None:
@@ -635,6 +711,7 @@ class Handler(BaseHTTPRequestHandler):
                 "engines": {"ffmpeg": ENGINES["ffmpeg"], "ytdlp": ENGINES["ytdlp"]},
                 "output_dir": storage["output_dir"],
                 "accessible_count": len(storage["accessible_dirs"]),
+                "tmp": tmp_stats(),
                 "cookie": douyin.cookie_summary(COOKIE_FILE),
             })
             return
@@ -649,6 +726,7 @@ class Handler(BaseHTTPRequestHandler):
                 "engines": {"ffmpeg": ENGINES["ffmpeg"], "ytdlp": ENGINES["ytdlp"]},
             }
             payload.update(storage_payload())
+            payload["tmp"] = tmp_stats()
             self._json(200, payload)
             return
         match = re.fullmatch(r"/api/jobs/([a-f0-9]{16})", path)
@@ -724,6 +802,15 @@ class Handler(BaseHTTPRequestHandler):
             log(f"storage updated by {self._owner()}: root={root or 'default'} subdir={subdir!r}")
             payload = {"ok": True}
             payload.update(storage_payload())
+            self._json(200, payload)
+            return
+        if path == "/api/maintenance/cleanup":
+            if has_active_jobs():
+                self._error(409, "有任务正在处理中，请等待完成后再清理临时文件")
+                return
+            result = cleanup_tmp(0)
+            log(f"manual cleanup by {self._owner()}: removed={result['removed']} freed={result['freed']}")
+            payload = {"ok": True, "removed": result["removed"], "freed": result["freed"], "tmp": tmp_stats()}
             self._json(200, payload)
             return
         if path == "/api/settings/cookie":

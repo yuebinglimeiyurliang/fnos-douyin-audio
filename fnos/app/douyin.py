@@ -631,6 +631,7 @@ def extract_audio(
     kind, value = normalize_input(url_text)
     original_url = value if kind == "url" else f"https://www.douyin.com/video/{value}"
     work_files = []
+    out_tmp = None
 
     try:
         progress(4, "解析分享链接…")
@@ -742,6 +743,12 @@ def extract_audio(
         for path in work_files:
             try:
                 Path(path).unlink(missing_ok=True)
+            except OSError:
+                pass
+        if out_tmp is not None:
+            # After a successful move this path no longer exists; on failure it is removed here.
+            try:
+                Path(out_tmp).unlink(missing_ok=True)
             except OSError:
                 pass
 

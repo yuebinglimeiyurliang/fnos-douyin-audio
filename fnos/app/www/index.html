@@ -268,6 +268,11 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
       <div class="kv"><span>备用引擎 yt-dlp</span><span id="engineYtdlp">—</span></div>
       <div class="kv"><span>当前保存位置</span><span id="settingsOutDir">—</span></div>
       <div class="kv"><span>已授权 NAS 目录</span><span id="settingsAuthDirs">—</span></div>
+      <div class="kv"><span>临时文件（下载缓存）</span><span id="tmpUsage">—</span></div>
+      <div class="modal-foot" style="margin-top:10px">
+        <button class="ghost small" id="btnCleanTmp" type="button">清理临时文件</button>
+        <span class="hint" style="margin:0">只清理下载/转码中间文件，不会删除已保存的 MP3</span>
+      </div>
     </div>
 
     <div class="field">
@@ -748,7 +753,21 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
       $("settingsOutDir").textContent = data.output_dir || "—";
       var dirs = data.accessible_dirs || [];
       $("settingsAuthDirs").textContent = dirs.length ? (dirs.length + " 个") : "未授权";
+      var tmp = data.tmp || {};
+      $("tmpUsage").textContent = tmp.size ? (formatSize(tmp.size) + " · " + (tmp.count || 0) + " 个文件") : "0 B（无残留）";
     }).catch(function (err) { toast(err.message || "读取设置失败"); });
+  }
+
+  function cleanTmp() {
+    var btn = $("btnCleanTmp");
+    btn.disabled = true;
+    api("api/maintenance/cleanup", { method: "POST", body: {} }).then(function (data) {
+      var tmp = data.tmp || {};
+      $("tmpUsage").textContent = tmp.size ? (formatSize(tmp.size) + " · " + (tmp.count || 0) + " 个文件") : "0 B（无残留）";
+      toast(data.removed ? ("已清理 " + (data.freed ? formatSize(data.freed) : data.removed + " 项")) : "没有需要清理的临时文件");
+    }).catch(function (err) {
+      toast(err.message || "清理失败");
+    }).finally(function () { btn.disabled = false; });
   }
 
   function closeSettings() { $("settingsModal").classList.add("hidden"); }
@@ -802,6 +821,7 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
     $("btnSaveCookie").addEventListener("click", saveCookie);
     $("btnClearCookie").addEventListener("click", clearCookie);
     $("btnSaveStorage").addEventListener("click", saveStorage);
+    $("btnCleanTmp").addEventListener("click", cleanTmp);
     $("subdirInput").addEventListener("input", function () {
       state.selectedSubdir = $("subdirInput").value.trim();
       updateTargetPreview();
