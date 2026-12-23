@@ -1,0 +1,756 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抖音音频提取</title>
+<style>
+:root{
+  --bg:#f2f4f8; --card:#ffffff; --card-2:#f7f8fb; --text:#171c24; --muted:#687385;
+  --line:#e4e8ef; --accent:#e5484d; --accent-strong:#cf3439; --accent-soft:#fdeceb;
+  --ok:#1a7f37; --ok-soft:#e6f5ea; --warn:#9a5b06; --warn-soft:#fff3df;
+  --shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 28px rgba(16,24,40,.07);
+  --radius:16px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0e1115; --card:#161a20; --card-2:#1c222a; --text:#e8ecf2; --muted:#93a0b2;
+    --line:#29313c; --accent:#ff5d62; --accent-strong:#ff7a7e; --accent-soft:#3a1c1f;
+    --ok:#4ec46c; --ok-soft:#15301f; --warn:#f0a44a; --warn-soft:#35260f;
+    --shadow:none;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text); min-height:100vh;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
+}
+button,textarea{font-family:inherit}
+.app{max-width:880px;margin:0 auto;padding:26px 20px 40px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+.logo{
+  width:48px;height:48px;border-radius:14px;background:var(--accent);color:#fff;
+  display:flex;align-items:center;justify-content:center;flex:0 0 auto;
+  box-shadow:0 6px 16px rgba(229,72,77,.28);
+}
+.logo svg{width:26px;height:26px}
+h1{font-size:20px;font-weight:600;margin:0;letter-spacing:.2px}
+.sub{margin:2px 0 0;color:var(--muted);font-size:13px}
+.ghost{
+  border:1px solid var(--line);background:var(--card);color:var(--text);
+  padding:8px 14px;border-radius:10px;font-size:13px;cursor:pointer;display:inline-flex;
+  align-items:center;gap:6px;transition:background .15s,border-color .15s;white-space:nowrap;
+}
+.ghost:hover{background:var(--card-2);border-color:var(--muted)}
+.ghost svg{width:15px;height:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin-bottom:16px}
+.label{display:block;font-size:13px;font-weight:500;color:var(--muted);margin-bottom:8px}
+textarea#shareInput{
+  width:100%;resize:vertical;min-height:86px;padding:12px 14px;border-radius:12px;
+  border:1px solid var(--line);background:var(--card-2);color:var(--text);font-size:14px;
+  line-height:1.6;outline:none;transition:border-color .15s,box-shadow .15s;
+}
+textarea#shareInput::placeholder{color:var(--muted);opacity:.75}
+textarea#shareInput:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:var(--card)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--card-2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px}
+.seg-btn{
+  border:0;background:transparent;color:var(--muted);padding:8px 14px;border-radius:9px;
+  font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s;
+}
+.seg-btn span{font-size:11px;padding:1px 6px;border-radius:6px;background:var(--line);color:var(--muted)}
+.seg-btn.active{background:var(--card);color:var(--text);font-weight:500;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+.seg-btn.active span{background:var(--accent-soft);color:var(--accent-strong)}
+.primary{
+  border:0;background:var(--accent);color:#fff;padding:10px 22px;border-radius:11px;
+  font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+  transition:background .15s,transform .05s;box-shadow:0 4px 12px rgba(229,72,77,.25);
+}
+.primary:hover{background:var(--accent-strong)}
+.primary:active{transform:translateY(1px)}
+.primary:disabled{opacity:.6;cursor:not-allowed;transform:none}
+.primary svg{width:16px;height:16px}
+.hint{margin:12px 0 0;color:var(--muted);font-size:12.5px}
+.hidden{display:none !important}
+.active-card{padding:18px 20px}
+.job-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.job-title{font-size:15px;font-weight:600;margin:0;word-break:break-all}
+.job-sub{color:var(--muted);font-size:12.5px;margin-top:3px;word-break:break-all}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 9px;border-radius:999px;white-space:nowrap;flex:0 0 auto}
+.badge.ok{background:var(--ok-soft);color:var(--ok)}
+.badge.err{background:var(--accent-soft);color:var(--accent-strong)}
+.badge.run{background:var(--warn-soft);color:var(--warn)}
+.progress-wrap{margin-top:14px}
+.progress{height:8px;border-radius:999px;background:var(--card-2);overflow:hidden;border:1px solid var(--line)}
+.progress-bar{height:100%;width:0;border-radius:999px;background:var(--accent);transition:width .4s ease}
+.progress-bar.indeterminate{width:35% !important;animation:slide 1.3s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-35%}100%{margin-left:100%}}
+.progress-text{display:flex;justify-content:space-between;margin-top:8px;font-size:12.5px;color:var(--muted)}
+.error-box{margin-top:12px;background:var(--accent-soft);color:var(--accent-strong);border-radius:10px;padding:10px 12px;font-size:13px}
+.note-box{margin-top:10px;background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:8px 12px;font-size:12.5px}
+.meta-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{font-size:12px;color:var(--muted);background:var(--card-2);border:1px solid var(--line);border-radius:8px;padding:3px 9px}
+.player{margin-top:14px;display:flex;flex-direction:column;gap:10px}
+audio{width:100%;height:40px;border-radius:10px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.actions a.ghost{text-decoration:none}
+.sec-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.sec-head h2{font-size:15px;font-weight:600;margin:0}
+.ghost.small{padding:5px 10px;font-size:12px;border-radius:8px}
+.list{display:flex;flex-direction:column}
+.item{
+  display:flex;align-items:center;gap:12px;padding:11px 8px;border-radius:10px;cursor:pointer;
+  border-bottom:1px solid var(--line);transition:background .12s;
+}
+.item:last-child{border-bottom:0}
+.item:hover{background:var(--card-2)}
+.item.selected{background:var(--card-2)}
+.item-icon{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:13px}
+.item-icon.ok{background:var(--ok-soft);color:var(--ok)}
+.item-icon.err{background:var(--accent-soft);color:var(--accent-strong)}
+.item-icon.run{background:var(--warn-soft);color:var(--warn)}
+.item-icon svg{width:16px;height:16px}
+.item-main{min-width:0;flex:1}
+.item-title{font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item-meta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.item-right{font-size:12px;color:var(--muted);white-space:nowrap;flex:0 0 auto}
+.empty{padding:26px 8px;text-align:center;color:var(--muted);font-size:13px}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px;line-height:1.9}
+footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;border-radius:6px;font-size:11.5px;word-break:break-all}
+.modal{position:fixed;inset:0;background:rgba(10,14,20,.45);display:flex;align-items:center;justify-content:center;padding:18px;z-index:50}
+.modal-card{background:var(--card);border:1px solid var(--line);border-radius:18px;max-width:520px;width:100%;max-height:88vh;overflow:auto;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.modal-head h2{font-size:16px;font-weight:600;margin:0}
+.modal-desc{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+.field{margin-bottom:16px}
+.field label{display:block;font-size:13px;font-weight:500;margin-bottom:6px}
+.field textarea{width:100%;min-height:96px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card-2);color:var(--text);font-size:12.5px;resize:vertical;outline:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.field textarea:focus{border-color:var(--accent);background:var(--card)}
+.text-input{width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card-2);color:var(--text);font-size:13px;outline:none}
+.text-input:focus{border-color:var(--accent);background:var(--card)}
+.dir-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.dir-option{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--card-2);cursor:pointer;transition:border-color .15s,background .15s}
+.dir-option:hover{border-color:var(--muted)}
+.dir-option.selected{border-color:var(--accent);background:var(--accent-soft)}
+.dir-option input[type="radio"]{margin:3px 0 0;accent-color:var(--accent);flex:0 0 auto}
+.dir-main{min-width:0;flex:1}
+.dir-name{font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dir-tag{font-size:11px;padding:1px 6px;border-radius:6px;background:var(--line);color:var(--muted);font-weight:400}
+.dir-path{font-size:12px;color:var(--muted);word-break:break-all;margin-top:2px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.dir-meta{font-size:11.5px;color:var(--muted);margin-top:2px}
+.subdir-row{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.subdir-row .text-input{flex:1;min-width:0}
+.subdir-label{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.preview-path{font-size:12px;color:var(--muted);word-break:break-all;margin:0 0 10px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.preview-path b{color:var(--text);font-weight:500}
+.modal-foot{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px}
+.field-sep{border:0;border-top:1px solid var(--line);margin:18px 0}
+.status-line{display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:10px;flex-wrap:wrap}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot.on{background:var(--ok)}
+.dot.off{background:var(--muted);opacity:.6}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.kv:last-child{border-bottom:0}
+.kv span:first-child{color:var(--muted)}
+.kv span:last-child{text-align:right;word-break:break-all}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:all .2s;z-index:80;max-width:86vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media (max-width:600px){
+  .app{padding:18px 14px 32px}
+  .card{padding:16px}
+  h1{font-size:18px}
+  .row{flex-direction:column;align-items:stretch}
+  .seg{justify-content:center}
+  .primary{justify-content:center}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+      </div>
+      <div>
+        <h1>抖音音频提取</h1>
+        <p class="sub">粘贴分享链接，MP3 自动存入飞牛 NAS 共享目录</p>
+      </div>
+    </div>
+    <button class="ghost" id="btnSettings" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      设置
+    </button>
+  </header>
+
+  <main>
+    <section class="card">
+      <label class="label" for="shareInput">抖音分享链接或整段分享文案</label>
+      <textarea id="shareInput" rows="3" spellcheck="false" placeholder="例如：7.43 复制打开抖音，看看【某某的作品】…… https://v.douyin.com/xxxxx/"></textarea>
+      <div class="row">
+        <div class="seg" id="modeSeg" role="radiogroup" aria-label="音频类型">
+          <button class="seg-btn active" type="button" data-mode="full">完整音轨 <span>推荐</span></button>
+          <button class="seg-btn" type="button" data-mode="original">平台原声 <span>BGM</span></button>
+        </div>
+        <button class="primary" id="btnSubmit" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          <span id="btnSubmitText">提取 MP3</span>
+        </button>
+      </div>
+      <p class="hint" id="modeHint">从视频中提取完整人声与背景音，转为 MP3 保存到共享目录；适用于口播、文案、音乐等任意作品。</p>
+    </section>
+
+    <section class="card active-card hidden" id="activeCard" aria-live="polite"></section>
+
+    <section class="card">
+      <div class="sec-head">
+        <h2>提取记录</h2>
+        <button class="ghost small" id="btnRefresh" type="button">刷新</button>
+      </div>
+      <div class="list" id="historyList"><div class="empty">还没有记录，粘贴一条抖音链接试试</div></div>
+    </section>
+  </main>
+
+  <footer>
+    当前保存位置：<code id="outDir">读取中…</code>（可在右上角「设置」中更换）<br>
+    默认位于飞牛「文件管理 → 应用文件」，授权 NAS 目录后可直接保存到存储空间中的文件夹
+  </footer>
+</div>
+
+<div class="modal hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="settingsTitle">设置</h2>
+      <button class="ghost small" id="btnCloseSettings" type="button">关闭</button>
+    </div>
+    <p class="modal-desc">想把文件保存到存储空间的文件夹：先在飞牛「应用设置 → 授权目录」中授权目录并重启应用，再在这里选择。仅当抖音要求登录校验时才需要填写 Cookie。</p>
+
+    <div class="field">
+      <label>保存位置</label>
+      <div class="dir-list" id="storageList"></div>
+      <div class="subdir-row">
+        <span class="subdir-label">子文件夹</span>
+        <input class="text-input" id="subdirInput" type="text" spellcheck="false" maxlength="120" placeholder="可留空，例如：抖音音频">
+      </div>
+      <p class="preview-path" id="targetPreview">保存到：—</p>
+      <div class="modal-foot">
+        <button class="primary" id="btnSaveStorage" type="button">保存位置</button>
+        <span class="hint" style="margin:0">新任务将保存到所选目录，已有文件不会移动</span>
+      </div>
+      <p class="hint" id="storageHint" style="margin-top:10px"></p>
+    </div>
+
+    <hr class="field-sep">
+
+    <div class="field">
+      <label>运行状态</label>
+      <div class="status-line"><span class="dot" id="dotCookie"></span><span id="cookieStatus">Cookie：读取中…</span></div>
+      <div class="kv"><span>ffmpeg</span><span id="engineFfmpeg">—</span></div>
+      <div class="kv"><span>备用引擎 yt-dlp</span><span id="engineYtdlp">—</span></div>
+      <div class="kv"><span>当前保存位置</span><span id="settingsOutDir">—</span></div>
+      <div class="kv"><span>已授权 NAS 目录</span><span id="settingsAuthDirs">—</span></div>
+    </div>
+
+    <div class="field">
+      <label for="cookieInput">抖音 Cookie（可选）</label>
+      <textarea id="cookieInput" spellcheck="false" placeholder="粘贴浏览器请求头里的 Cookie 整行（形如 ttwid=...; msToken=...; odin_tt=...），或直接粘贴 Netscape cookies.txt 内容"></textarea>
+      <p class="hint">Cookie 仅保存在 NAS 本机应用数据目录，不会回显，也不会写入日志。</p>
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="btnSaveCookie" type="button">保存 Cookie</button>
+      <button class="ghost" id="btnClearCookie" type="button">清除 Cookie</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  "use strict";
+  var BASE = location.pathname.endsWith("/") ? location.pathname : location.pathname + "/";
+  var state = { jobs: [], activeId: null, mode: "full", timer: null, submitting: false, settings: null, selectedRoot: "", selectedSubdir: "", storage: null };
+
+  function $(id) { return document.getElementById(id); }
+
+  function api(path, options) {
+    options = options || {};
+    var init = { method: options.method || "GET", headers: {} };
+    if (options.body !== undefined) {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(options.body);
+    }
+    return fetch(BASE + path, init).then(function (res) {
+      return res.json().catch(function () { return { ok: false, error: "服务响应异常（HTTP " + res.status + "）" }; })
+        .then(function (data) {
+          if (!res.ok || data.ok === false) {
+            throw new Error((data && data.error) || ("请求失败（HTTP " + res.status + "）"));
+          }
+          return data;
+        });
+    });
+  }
+
+  var toastTimer = null;
+  function toast(message) {
+    var node = $("toast");
+    node.textContent = message;
+    node.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { node.classList.remove("show"); }, 2600);
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function formatSize(bytes) {
+    if (!bytes) return "";
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1048576) return (bytes / 1024).toFixed(0) + " KB";
+    return (bytes / 1048576).toFixed(1) + " MB";
+  }
+
+  function formatTime(ts) {
+    if (!ts) return "";
+    var date = new Date(ts * 1000);
+    var diff = Date.now() / 1000 - ts;
+    if (diff < 60) return "刚刚";
+    if (diff < 3600) return Math.floor(diff / 60) + " 分钟前";
+    var now = new Date();
+    var hm = ("0" + date.getHours()).slice(-2) + ":" + ("0" + date.getMinutes()).slice(-2);
+    if (date.toDateString() === now.toDateString()) return "今天 " + hm;
+    return (date.getMonth() + 1) + "月" + date.getDate() + "日 " + hm;
+  }
+
+  function modeLabel(mode) { return mode === "original" ? "平台原声" : "完整音轨"; }
+  function engineLabel(engine) {
+    if (engine === "direct-full") return "直连提取";
+    if (engine === "direct-original") return "直连原声";
+    if (engine === "yt-dlp") return "yt-dlp 备用引擎";
+    return engine || "";
+  }
+  function statusLabel(job) {
+    if (job.status === "success") return "已完成";
+    if (job.status === "failed") return "失败";
+    if (job.status === "running") return "处理中";
+    return "排队中";
+  }
+
+  function setMode(mode) {
+    state.mode = mode === "original" ? "original" : "full";
+    Array.prototype.forEach.call(document.querySelectorAll(".seg-btn"), function (btn) {
+      var active = btn.getAttribute("data-mode") === state.mode;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+    });
+    $("modeHint").textContent = state.mode === "original"
+      ? "优先下载作品使用的平台原声（通常是干净 BGM）；作品未提供独立原声时自动改为提取完整音轨。"
+      : "从视频中提取完整人声与背景音，转为 MP3 保存到共享目录；适用于口播、文案、音乐等任意作品。";
+  }
+
+  function findJob(id) {
+    for (var i = 0; i < state.jobs.length; i++) {
+      if (state.jobs[i].id === id) return state.jobs[i];
+    }
+    return null;
+  }
+
+  function renderActive() {
+    var card = $("activeCard");
+    var job = state.activeId ? findJob(state.activeId) : null;
+    if (!job) { card.classList.add("hidden"); card.innerHTML = ""; return; }
+    card.classList.remove("hidden");
+    card.innerHTML = "";
+
+    var head = el("div", "job-head");
+    var left = el("div");
+    var title = el("p", "job-title");
+    var sub = el("div", "job-sub");
+    var badge = el("span", "badge");
+
+    if (job.status === "success") {
+      title.textContent = job.title || job.file_name || "提取完成";
+      sub.textContent = (job.author ? job.author + " · " : "") + job.file_name;
+      badge.className = "badge ok";
+      badge.textContent = "已完成";
+    } else if (job.status === "failed") {
+      title.textContent = "提取失败";
+      sub.textContent = job.url.length > 70 ? job.url.slice(0, 70) + "…" : job.url;
+      badge.className = "badge err";
+      badge.textContent = "失败";
+    } else {
+      title.textContent = job.status === "running" ? "正在提取音频…" : "已加入队列…";
+      sub.textContent = (job.url.length > 70 ? job.url.slice(0, 70) + "…" : job.url);
+      badge.className = "badge run";
+      badge.innerHTML = '<span class="spin"></span>' + statusLabel(job);
+    }
+    left.appendChild(title);
+    left.appendChild(sub);
+    head.appendChild(left);
+    head.appendChild(badge);
+    card.appendChild(head);
+
+    if (job.status === "pending" || job.status === "running") {
+      var wrap = el("div", "progress-wrap");
+      var bar = el("div", "progress");
+      var fill = el("div", "progress-bar");
+      if (job.status === "pending" || job.progress < 3) fill.classList.add("indeterminate");
+      else fill.style.width = Math.max(3, job.progress) + "%";
+      bar.appendChild(fill);
+      wrap.appendChild(bar);
+      var text = el("div", "progress-text");
+      text.appendChild(el("span", "", job.message || "处理中…"));
+      text.appendChild(el("span", "", job.status === "pending" ? "等待中" : job.progress + "%"));
+      wrap.appendChild(text);
+      card.appendChild(wrap);
+      return;
+    }
+
+    if (job.status === "failed") {
+      card.appendChild(el("div", "error-box", job.message || "处理失败，请稍后重试"));
+      var retryRow = el("div", "actions");
+      retryRow.style.marginTop = "12px";
+      var retryBtn = el("button", "ghost", "重新提交");
+      retryBtn.type = "button";
+      retryBtn.addEventListener("click", function () {
+        $("shareInput").value = job.url;
+        setMode(job.mode);
+        submitJob();
+      });
+      retryRow.appendChild(retryBtn);
+      card.appendChild(retryRow);
+      return;
+    }
+
+    if (job.note) card.appendChild(el("div", "note-box", job.note));
+
+    var chips = el("div", "meta-chips");
+    chips.appendChild(el("span", "chip", modeLabel(job.mode)));
+    if (job.engine) chips.appendChild(el("span", "chip", engineLabel(job.engine)));
+    if (job.file_size) chips.appendChild(el("span", "chip", formatSize(job.file_size)));
+    chips.appendChild(el("span", "chip", formatTime(job.finished_at)));
+    card.appendChild(chips);
+
+    var fileUrl = BASE + "api/jobs/" + job.id + "/file?v=" + (job.finished_at || 0);
+    var player = el("div", "player");
+    var audio = document.createElement("audio");
+    audio.controls = true;
+    audio.preload = "none";
+    audio.src = fileUrl;
+    player.appendChild(audio);
+    var actions = el("div", "actions");
+    var download = el("a", "ghost", "下载 MP3");
+    download.href = fileUrl;
+    download.setAttribute("download", job.file_name || "audio.mp3");
+    actions.appendChild(download);
+    var copy = el("button", "ghost", "复制文件名");
+    copy.type = "button";
+    copy.addEventListener("click", function () {
+      var text = job.file_name || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { toast("已复制文件名"); }, function () { toast("复制失败"); });
+      } else {
+        toast(text);
+      }
+    });
+    actions.appendChild(copy);
+    player.appendChild(actions);
+    if (job.file_dir) player.appendChild(el("div", "hint", "保存位置：" + job.file_dir));
+    card.appendChild(player);
+    card._audio = audio;
+  }
+
+  function iconFor(status) {
+    var span = el("span", "item-icon " + (status === "success" ? "ok" : status === "failed" ? "err" : "run"));
+    if (status === "success") {
+      span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    } else if (status === "failed") {
+      span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+    } else {
+      span.innerHTML = '<span class="spin"></span>';
+    }
+    return span;
+  }
+
+  function renderHistory() {
+    var list = $("historyList");
+    list.innerHTML = "";
+    if (!state.jobs.length) {
+      list.appendChild(el("div", "empty", "还没有记录，粘贴一条抖音链接试试"));
+      return;
+    }
+    state.jobs.forEach(function (job) {
+      var item = el("div", "item" + (job.id === state.activeId ? " selected" : ""));
+      item.appendChild(iconFor(job.status));
+      var main = el("div", "item-main");
+      var titleText = job.title || (job.status === "failed" ? job.message : "解析中…");
+      main.appendChild(el("div", "item-title", titleText));
+      var metaParts = [modeLabel(job.mode), statusLabel(job)];
+      if (job.status === "success") {
+        if (job.author) metaParts.splice(1, 0, job.author);
+        if (job.file_size) metaParts.push(formatSize(job.file_size));
+      } else if (job.status === "running" && job.progress) {
+        metaParts[1] = "处理中 " + job.progress + "%";
+      }
+      main.appendChild(el("div", "item-meta", metaParts.join(" · ")));
+      item.appendChild(main);
+      item.appendChild(el("div", "item-right", formatTime(job.created_at)));
+      item.addEventListener("click", function () {
+        state.activeId = job.id;
+        renderHistory();
+        renderActive();
+        $("activeCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        var audio = $("activeCard")._audio;
+        if (audio && job.status === "success") {
+          setTimeout(function () { audio.play().catch(function () {}); }, 60);
+        }
+      });
+      list.appendChild(item);
+    });
+  }
+
+  function hasActiveJobs() {
+    return state.jobs.some(function (job) { return job.status === "pending" || job.status === "running"; });
+  }
+
+  function schedulePoll() {
+    clearTimeout(state.timer);
+    if (hasActiveJobs()) {
+      state.timer = setTimeout(refreshJobs, 1200);
+    }
+  }
+
+  function refreshJobs() {
+    return api("api/jobs").then(function (data) {
+      state.jobs = data.jobs || [];
+      if (state.activeId && !findJob(state.activeId)) state.activeId = null;
+      if (!state.activeId) {
+        var running = state.jobs.filter(function (job) {
+          return job.status === "pending" || job.status === "running";
+        })[0];
+        if (running) state.activeId = running.id;
+      }
+      renderHistory();
+      renderActive();
+      schedulePoll();
+    }).catch(function (err) {
+      schedulePoll();
+    });
+  }
+
+  function submitJob() {
+    if (state.submitting) return;
+    var input = $("shareInput");
+    var text = input.value.trim();
+    if (!text) { toast("请先粘贴抖音分享链接"); input.focus(); return; }
+    state.submitting = true;
+    var btn = $("btnSubmit");
+    btn.disabled = true;
+    $("btnSubmitText").textContent = "提交中…";
+    api("api/jobs", { method: "POST", body: { url: text, mode: state.mode } }).then(function (data) {
+      input.value = "";
+      state.activeId = data.job.id;
+      state.jobs.unshift(data.job);
+      renderHistory();
+      renderActive();
+      $("activeCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      schedulePoll();
+    }).catch(function (err) {
+      toast(err.message || "提交失败");
+    }).finally(function () {
+      state.submitting = false;
+      btn.disabled = false;
+      $("btnSubmitText").textContent = "提取 MP3";
+    });
+  }
+
+  function formatFree(bytes) {
+    if (!bytes) return "";
+    var gb = bytes / 1073741824;
+    if (gb >= 1) return gb.toFixed(1) + " GB";
+    return Math.max(1, Math.round(bytes / 1048576)) + " MB";
+  }
+
+  function joinPath(root, subdir) {
+    var cleanRoot = String(root || "").replace(/\/+$/, "");
+    var cleanSub = String(subdir || "").trim().replace(/^\/+|\/+$/g, "");
+    return cleanSub ? cleanRoot + "/" + cleanSub : cleanRoot;
+  }
+
+  function updateTargetPreview() {
+    var storage = state.storage || {};
+    var root = state.selectedRoot || storage.default_output_dir || "";
+    $("targetPreview").textContent = "保存到：" + joinPath(root, state.selectedSubdir);
+  }
+
+  function renderStorage(data) {
+    state.storage = data;
+    var list = $("storageList");
+    list.innerHTML = "";
+    var options = [{
+      root: "",
+      name: "应用共享目录",
+      tag: "默认",
+      path: data.default_output_dir || "",
+      meta: "文件管理「应用文件」中可见"
+    }];
+    (data.accessible_dirs || []).forEach(function (dir) {
+      options.push({
+        root: dir.path,
+        name: "NAS 存储空间目录",
+        tag: "已授权",
+        path: dir.path,
+        meta: (dir.free ? "可用空间 " + formatFree(dir.free) : "") + (dir.writable === false ? " · 不可写" : "")
+      });
+    });
+    options.forEach(function (opt) {
+      var label = el("label", "dir-option" + (state.selectedRoot === opt.root ? " selected" : ""));
+      var radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "storageRoot";
+      radio.checked = state.selectedRoot === opt.root;
+      radio.addEventListener("change", function () {
+        state.selectedSubdir = $("subdirInput").value.trim();
+        state.selectedRoot = opt.root;
+        if (opt.root !== "" && !state.selectedSubdir) state.selectedSubdir = "抖音音频";
+        renderStorage(data);
+      });
+      var main = el("div", "dir-main");
+      var name = el("div", "dir-name");
+      name.appendChild(document.createTextNode(opt.name));
+      name.appendChild(el("span", "dir-tag", opt.tag));
+      main.appendChild(name);
+      main.appendChild(el("div", "dir-path", opt.path));
+      if (opt.meta) main.appendChild(el("div", "dir-meta", opt.meta));
+      label.appendChild(radio);
+      label.appendChild(main);
+      list.appendChild(label);
+    });
+    $("subdirInput").value = state.selectedSubdir || "";
+    $("subdirInput").placeholder = state.selectedRoot ? "抖音音频" : "可留空，直接保存到共享目录";
+    updateTargetPreview();
+    var hint = $("storageHint");
+    if (!(data.accessible_dirs || []).length) {
+      hint.textContent = "未检测到已授权的 NAS 目录。请到飞牛「应用中心 → 抖音音频提取 → 应用设置 → 授权目录」添加存储空间中的文件夹，然后重启应用，即可在这里选择。";
+    } else if (data.output_error) {
+      hint.textContent = "当前保存位置不可用：" + data.output_error + "，请重新选择后保存。";
+    } else {
+      hint.textContent = "想把 MP3 直接存进存储空间的文件夹：先在飞牛应用设置里授权该文件夹，再回到这里选择并保存。";
+    }
+  }
+
+  function saveStorage() {
+    var btn = $("btnSaveStorage");
+    btn.disabled = true;
+    state.selectedSubdir = $("subdirInput").value.trim();
+    api("api/settings/storage", { method: "POST", body: { root: state.selectedRoot, subdir: state.selectedSubdir } }).then(function (data) {
+      state.selectedRoot = data.output_root || "";
+      state.selectedSubdir = data.output_subdir || "";
+      renderStorage(data);
+      $("settingsOutDir").textContent = data.output_dir || "—";
+      $("outDir").textContent = data.output_dir || "—";
+      toast("保存位置已更新");
+    }).catch(function (err) {
+      toast(err.message || "保存失败");
+    }).finally(function () { btn.disabled = false; });
+  }
+
+  function openSettings() {
+    $("settingsModal").classList.remove("hidden");
+    $("cookieInput").value = "";
+    api("api/settings").then(function (data) {
+      state.settings = data;
+      state.selectedRoot = data.output_root || "";
+      state.selectedSubdir = data.output_subdir || "";
+      renderStorage(data);
+      var cookie = data.cookie || {};
+      $("dotCookie").className = "dot " + (cookie.configured ? "on" : "off");
+      $("cookieStatus").textContent = cookie.configured
+        ? "Cookie：已配置（" + cookie.count + " 个字段）"
+        : "Cookie：未配置（可选）";
+      $("engineFfmpeg").textContent = data.engines.ffmpeg ? "可用 · " + data.engines.ffmpeg : "不可用";
+      $("engineYtdlp").textContent = data.engines.ytdlp ? "可用 · " + data.engines.ytdlp : "未内置";
+      $("settingsOutDir").textContent = data.output_dir || "—";
+      var dirs = data.accessible_dirs || [];
+      $("settingsAuthDirs").textContent = dirs.length ? (dirs.length + " 个") : "未授权";
+    }).catch(function (err) { toast(err.message || "读取设置失败"); });
+  }
+
+  function closeSettings() { $("settingsModal").classList.add("hidden"); }
+
+  function saveCookie() {
+    var value = $("cookieInput").value.trim();
+    if (!value) { toast("请先粘贴 Cookie 内容"); return; }
+    var btn = $("btnSaveCookie");
+    btn.disabled = true;
+    api("api/settings/cookie", { method: "POST", body: { cookie: value } }).then(function (data) {
+      $("cookieInput").value = "";
+      var cookie = data.cookie || {};
+      $("dotCookie").className = "dot " + (cookie.configured ? "on" : "off");
+      $("cookieStatus").textContent = "Cookie：已配置（" + cookie.count + " 个字段）";
+      toast("Cookie 已保存");
+    }).catch(function (err) {
+      toast(err.message || "保存失败");
+    }).finally(function () { btn.disabled = false; });
+  }
+
+  function clearCookie() {
+    api("api/settings/cookie", { method: "DELETE" }).then(function (data) {
+      $("dotCookie").className = "dot off";
+      $("cookieStatus").textContent = "Cookie：未配置（可选）";
+      toast("Cookie 已清除");
+    }).catch(function (err) { toast(err.message || "清除失败"); });
+  }
+
+  function loadHealth() {
+    api("api/health").then(function (data) {
+      if (data.output_dir) $("outDir").textContent = data.output_dir;
+    }).catch(function () {
+      $("outDir").textContent = "读取失败，请确认应用正在运行";
+    });
+  }
+
+  function bind() {
+    $("btnSubmit").addEventListener("click", submitJob);
+    $("shareInput").addEventListener("keydown", function (event) {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") submitJob();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".seg-btn"), function (btn) {
+      btn.addEventListener("click", function () { setMode(btn.getAttribute("data-mode")); });
+    });
+    $("btnRefresh").addEventListener("click", function () { refreshJobs(); loadHealth(); });
+    $("btnSettings").addEventListener("click", openSettings);
+    $("btnCloseSettings").addEventListener("click", closeSettings);
+    $("settingsModal").addEventListener("click", function (event) {
+      if (event.target === $("settingsModal")) closeSettings();
+    });
+    $("btnSaveCookie").addEventListener("click", saveCookie);
+    $("btnClearCookie").addEventListener("click", clearCookie);
+    $("btnSaveStorage").addEventListener("click", saveStorage);
+    $("subdirInput").addEventListener("input", function () {
+      state.selectedSubdir = $("subdirInput").value.trim();
+      updateTargetPreview();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") closeSettings();
+    });
+  }
+
+  bind();
+  setMode("full");
+  loadHealth();
+  refreshJobs();
+})();
+</script>
+</body>
+</html>

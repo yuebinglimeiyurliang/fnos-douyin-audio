@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "douyin-audio.main": {
+      "title": "抖音音频提取",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/douyin-audio",
+      "gatewaySocket": "app.sock",
+      "url": "/app/douyin-audio",
+      "allUsers": true
+    }
+  }
+}

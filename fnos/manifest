@@ -1,0 +1,16 @@
+appname                    = douyin-audio
+version                    = 1.1.0
+display_name               = 抖音音频提取
+desc                       = 粘贴抖音分享链接或整段分享文案，自动提取 MP3 音频并保存到飞牛 NAS 共享目录，可在「文件管理 → 应用文件」中直接播放与下载。
+platform                   = x86
+source                     = thirdparty
+maintainer                 = 月饼里没有月亮
+distributor                = 月饼里没有月亮
+desktop_uidir              = ui
+desktop_applaunchname      = douyin-audio.main
+os_min_version             = 1.1.3100
+install_dep_apps           = python312
+ctl_stop                   = true
+checkport                  = false
+disable_authorization_path = false
+changelog                  = 1.1.0：支持在应用设置中授权 NAS 存储空间目录，并在应用内选择保存位置（可直接保存到存储空间的指定文件夹），默认仍保存到应用共享目录；修复个别界面细节。

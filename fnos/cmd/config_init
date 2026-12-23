@@ -1,0 +1,3 @@
+#!/bin/bash
+# No-op hook: douyin-audio keeps user files and settings on uninstall.
+exit 0

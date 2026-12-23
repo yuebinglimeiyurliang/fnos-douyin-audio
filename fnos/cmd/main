@@ -1,0 +1,138 @@
+#!/bin/bash
+# Lifecycle entry for douyin-audio (native app, unified gateway over Unix socket).
+set -u
+
+APP_NAME="${TRIM_APPNAME:-douyin-audio}"
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+GATEWAY_PREFIX="/app/${APP_NAME}"
+RUNTIME_BIN="/var/apps/python312/target/bin"
+export PATH="${RUNTIME_BIN}:${PATH}"
+
+log_msg() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE" 2>/dev/null
+}
+
+fail() {
+  echo "$1" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}" 2>/dev/null || true
+  log_msg "ERROR: $1"
+  exit 1
+}
+
+read_pid() {
+  if [ -f "$PID_FILE" ]; then
+    head -n 1 "$PID_FILE" | tr -d '[:space:]'
+  fi
+}
+
+check_process() {
+  local pid="$1"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+is_running() {
+  local pid
+  pid="$(read_pid)"
+  check_process "$pid" && [ -S "$SOCKET_PATH" ]
+}
+
+start_app() {
+  if is_running; then
+    return 0
+  fi
+  rm -f "$PID_FILE"
+
+  command -v python3 >/dev/null 2>&1 || \
+    fail "启动失败：未找到 Python 3.12 运行时（python312），请在应用中心确认依赖已安装。"
+  [ -f "${TRIM_APPDEST}/server.py" ] || \
+    fail "启动失败：应用文件缺失，请重新安装应用。"
+  [ -x "${TRIM_APPDEST}/vendor/bin/ffmpeg" ] || \
+    fail "启动失败：内置 ffmpeg 组件缺失，请重新安装应用。"
+
+  local output_dir="${TRIM_DATA_SHARE_PATHS%%:*}"
+  [ -n "$output_dir" ] || \
+    fail "启动失败：未找到共享目录，请检查应用是否完整安装。"
+  mkdir -p "$output_dir" "${TRIM_PKGVAR}/tmp" 2>/dev/null || \
+    fail "启动失败：无法创建数据目录，请检查存储空间与目录权限。"
+  rm -f "$SOCKET_PATH"
+
+  log_msg "Starting ${APP_NAME} ${TRIM_APPVER:-} ..."
+  DATA_DIR="$TRIM_PKGVAR" \
+  OUTPUT_DIR="$output_dir" \
+  ACCESSIBLE_DIRS="${TRIM_DATA_ACCESSIBLE_PATHS:-}" \
+  GATEWAY_PREFIX="$GATEWAY_PREFIX" \
+  SOCKET_PATH="$SOCKET_PATH" \
+    nohup python3 "${TRIM_APPDEST}/server.py" >> "$LOG_FILE" 2>&1 &
+  local pid=$!
+  echo "$pid" > "$PID_FILE"
+
+  local i=0
+  while [ "$i" -lt 40 ]; do
+    if ! check_process "$pid"; then
+      rm -f "$PID_FILE" "$SOCKET_PATH"
+      fail "启动失败：服务进程已退出，请查看日志 ${LOG_FILE}。"
+    fi
+    if [ -S "$SOCKET_PATH" ]; then
+      log_msg "Started pid=${pid} socket=${SOCKET_PATH}"
+      return 0
+    fi
+    sleep 0.25
+    i=$((i + 1))
+  done
+
+  kill -TERM "$pid" 2>/dev/null || true
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+  fail "启动失败：服务在 10 秒内未就绪，请查看日志 ${LOG_FILE}。"
+}
+
+stop_app() {
+  local pid
+  pid="$(read_pid)"
+  log_msg "Stopping ${APP_NAME} (pid=${pid:-none}) ..."
+
+  if check_process "$pid"; then
+    kill -TERM "$pid" 2>/dev/null || true
+    local count=0
+    while check_process "$pid" && [ "$count" -lt 10 ]; do
+      sleep 1
+      count=$((count + 1))
+    done
+    if check_process "$pid"; then
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$PID_FILE" "$SOCKET_PATH"
+  return 0
+}
+
+status_app() {
+  if is_running; then
+    return 0
+  fi
+  local pid
+  pid="$(read_pid)"
+  if [ -n "$pid" ] && ! check_process "$pid"; then
+    rm -f "$PID_FILE" "$SOCKET_PATH"
+  fi
+  return 1
+}
+
+case "$1" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if status_app; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: $1" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}" 2>/dev/null || true
+    exit 1
+    ;;
+esac

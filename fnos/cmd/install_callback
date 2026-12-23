@@ -1,0 +1,30 @@
+#!/bin/bash
+# Shared post-install / post-upgrade preparation (idempotent).
+set -u
+
+APP_NAME="${TRIM_APPNAME:-douyin-audio}"
+DATA_DIR="${TRIM_PKGVAR}"
+LOG_FILE="${DATA_DIR}/install.log"
+
+mkdir -p "${DATA_DIR}/tmp" 2>/dev/null || true
+
+# Make sure the bundled tools are executable after extraction.
+chmod 0755 "${TRIM_APPDEST}/vendor/bin/ffmpeg" 2>/dev/null || true
+chmod 0755 "${TRIM_APPDEST}/cmd/main" 2>/dev/null || true
+
+# Create the shared output folder up-front so it is visible in File Manager.
+OUTPUT_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+if [ -n "${OUTPUT_DIR}" ]; then
+  mkdir -p "${OUTPUT_DIR}" 2>/dev/null || true
+fi
+
+# The service runs as the package user; make sure persistent dirs belong to it.
+if [ -n "${TRIM_USERNAME:-}" ] && [ -n "${TRIM_GROUPNAME:-}" ]; then
+  chown -R "${TRIM_USERNAME}:${TRIM_GROUPNAME}" "${DATA_DIR}" 2>/dev/null || true
+  if [ -n "${OUTPUT_DIR}" ]; then
+    chown "${TRIM_USERNAME}:${TRIM_GROUPNAME}" "${OUTPUT_DIR}" 2>/dev/null || true
+  fi
+fi
+
+echo "$(date '+%Y-%m-%d %H:%M:%S') - prepared ${APP_NAME} ${TRIM_APPVER:-}" >> "${LOG_FILE}" 2>/dev/null || true
+exit 0
