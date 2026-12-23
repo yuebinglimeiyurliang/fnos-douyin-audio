@@ -442,6 +442,28 @@ def sanitize_title(text: str, fallback: str = "douyin_audio") -> str:
     return value[:50].strip(" ._") or fallback
 
 
+def sanitize_filename(name: str) -> str:
+    """Clean a user supplied MP3 base name (without extension). Empty if invalid."""
+    value = (name or "").strip()
+    if value.lower().endswith(".mp3"):
+        value = value[:-4]
+    value = re.sub(r"\s+", " ", value)
+    value = re.sub(r"[\\/:*?\"<>|\x00-\x1f\x7f]+", "_", value)
+    value = re.sub(r"_+", "_", value)
+    value = re.sub(r"_\s+", "_", value).strip(" ._")
+    return value[:80].strip(" ._")
+
+
+def output_filename(title: str, aweme_id: str, filename_hint: str = "") -> str:
+    """Base output name (no extension): custom name wins, else title_aweme_id."""
+    hint = sanitize_filename(filename_hint)
+    if hint:
+        return hint
+    if aweme_id:
+        return f"{sanitize_title(title, 'douyin_' + str(aweme_id))}_{aweme_id}"
+    return sanitize_title(title)
+
+
 def unique_path(directory: Path, filename: str) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     candidate = directory / filename
@@ -469,6 +491,7 @@ def _extract_with_ytdlp(
     cookie_file: Path,
     progress_cb,
     log,
+    filename_hint: str = "",
 ) -> dict:
     work = tmp_root / f"ytdlp_{uuid.uuid4().hex[:8]}"
     work.mkdir(parents=True, exist_ok=True)
@@ -558,7 +581,8 @@ def _extract_with_ytdlp(
     source = Path(files[0])
     stem = re.sub(r"\s*\[[^\[\]]+\]$", "", source.stem).strip() or source.stem
     title = sanitize_title(stem)
-    target = unique_path(output_dir, sanitize_title(stem, "douyin_audio") + ".mp3")
+    base = output_filename(title, "", filename_hint)
+    target = unique_path(output_dir, base + ".mp3")
     shutil.move(str(source), str(target))
     shutil.rmtree(work, ignore_errors=True)
     return {
@@ -584,6 +608,7 @@ def extract_audio(
     ffmpeg: str,
     ytdlp_dir: str,
     cookie_file,
+    filename_hint: str = "",
     progress_cb=None,
     log=None,
 ) -> dict:
@@ -591,6 +616,7 @@ def extract_audio(
 
     mode: "full" (default, full soundtrack from the video) or "original"
     (platform original sound / BGM when the share page provides it).
+    filename_hint: optional custom base name applied when saving the MP3.
     """
     progress = progress_cb or (lambda percent, message: None)
     logger = log or (lambda message: None)
@@ -684,9 +710,8 @@ def extract_audio(
             raise UserError("音频生成失败：输出文件为空")
 
         progress(95, "保存到 NAS…")
-        target = unique_path(output_dir, f"{title}_{aweme_id}.mp3")
-        if target.exists():
-            raise UserError("同名文件已存在")
+        base = output_filename(title, aweme_id, filename_hint)
+        target = unique_path(output_dir, base + ".mp3")
         shutil.move(str(out_tmp), str(target))
         size = target.stat().st_size
         progress(100, "完成")
@@ -705,7 +730,8 @@ def extract_audio(
             raise UserError(f"解析失败：{exc}") from exc
         try:
             return _extract_with_ytdlp(
-                original_url, output_dir, tmp_dir, ffmpeg, ytdlp_dir, cookie_file, progress, logger
+                original_url, output_dir, tmp_dir, ffmpeg, ytdlp_dir, cookie_file,
+                progress, logger, filename_hint=filename_hint,
             )
         except UserError:
             raise

@@ -99,6 +99,16 @@ class FileTests(unittest.TestCase):
         self.assertEqual(douyin.sanitize_title("   "), "douyin_audio")
         self.assertLessEqual(len(douyin.sanitize_title("字" * 200)), 50)
 
+    def test_sanitize_filename_and_output_filename(self):
+        self.assertEqual(douyin.sanitize_filename("  我的音频.mp3  "), "我的音频")
+        self.assertEqual(douyin.sanitize_filename("a/b:c*?\"<>|d"), "a_b_c_d")
+        self.assertEqual(douyin.sanitize_filename("../evil"), "evil")
+        self.assertEqual(douyin.sanitize_filename("   "), "")
+        self.assertLessEqual(len(douyin.sanitize_filename("字" * 200)), 80)
+        self.assertEqual(douyin.output_filename("标题", "123", "自定义名"), "自定义名")
+        self.assertEqual(douyin.output_filename("标题", "123", "  "), "标题_123")
+        self.assertEqual(douyin.output_filename("标题", "", "x.mp3"), "x")
+
     def test_unique_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

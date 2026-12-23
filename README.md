@@ -2,7 +2,7 @@
 
 把抖音分享链接或整段分享文案粘进界面，自动提取 **MP3** 并保存到飞牛 NAS 的共享目录，在「文件管理 → 应用文件」里直接播放、下载。
 
-- 应用标识：`douyin-audio` ｜ 版本：`1.1.0` ｜ 开发者 / 发布者：月饼里没有月亮
+- 应用标识：`douyin-audio` ｜ 版本：`1.2.0` ｜ 开发者 / 发布者：月饼里没有月亮
 - 形态：Native 应用（Python 3.12 运行时 + 统一网关，无需 Docker）
 - 访问地址：`/app/douyin-audio`（复用飞牛登录态，不额外暴露端口）
 - 输出位置：`/vol{n}/@appshare/douyin-audio`（`config/resource` 声明的 `data-share`）
@@ -20,6 +20,7 @@
 | 两种输入 | 抖音短链（`v.douyin.com/...`）、网页长链（`/video/`、`/note/`、`modal_id=`）、纯作品 ID、整段分享文案 |
 | 两种音轨 | **完整音轨**（推荐）：下载无水印视频后 ffmpeg 转 MP3，含完整人声与背景音；**平台原声**：优先取 `music.play_url`，作品未提供独立原声时自动回退完整音轨并提示 |
 | 存储位置 | 默认保存到应用共享目录；在飞牛「应用设置 → 授权目录」授权 NAS 文件夹后，可在应用「设置」里直接选择保存到存储空间中的目录（支持子文件夹，如 `抖音音频`） |
+| 文件重命名 | 提交前可填写自定义文件名（留空自动用 `标题_作品ID`）；提取完成后可在结果卡片点「重命名」直接改名。非法字符自动清洗、`../` 等路径穿越被消解、同名冲突给出提示，历史记录同步显示新文件名 |
 | 后台任务 | 提交即返回，SQLite 持久化任务，前端轮询进度；单 worker 串行处理，每用户最多 3 个进行中任务 |
 | 在线播放 | 历史记录与结果卡片内置 `<audio>` 播放器，文件接口支持 HTTP Range，可拖动进度 |
 | Cookie（可选） | 设置页粘贴浏览器 `Cookie` 整行或 Netscape `cookies.txt`，供内置 yt-dlp 备用引擎使用；保存到应用数据目录，不回显、不写日志 |
@@ -105,7 +106,8 @@ fnos-douyin-audio/
 │   └── build.py                   # 构建、修正权限、校验 checksum、输出 dist/
 ├── tests/
 │   ├── test_core.py               # 解析/下载/Cookie 单元测试（stdlib unittest）
-│   └── test_storage.py            # 保存位置、授权目录与越权校验测试
+│   ├── test_storage.py            # 保存位置、授权目录与越权校验测试
+│   └── test_rename.py             # 自定义文件名与重命名测试
 ├── .github/workflows/release.yml  # 打 v* 标签自动构建 x86/arm 并发布 Release
 ├── docs/                          # 界面截图
 ├── LICENSE                        # MIT
@@ -125,10 +127,12 @@ python tests/test_core.py
 
 ```bash
 python tests/test_storage.py
+python tests/test_rename.py
 ```
 
-- `test_core.py`（14 项）：分享文案抽链接、域名白名单、作品 ID 提取、`_ROUTER_DATA` 括号配平解析、`playwm→play`、标题清洗、Cookie 转 Netscape、文件去重等。
+- `test_core.py`（15 项）：分享文案抽链接、域名白名单、作品 ID 提取、`_ROUTER_DATA` 括号配平解析、`playwm→play`、标题与文件名校验、Cookie 转 Netscape、文件去重等。
 - `test_storage.py`（8 项）：授权目录识别、子文件夹清洗、未授权根目录拒绝、默认/授权目录切换、授权被撤销后的降级与报错、`..` 与符号链接逃逸拦截等。
+- `test_rename.py`（6 项）：重命名成功/同名无操作/同名冲突拒绝/`../` 路径穿越清洗/空名与未完成任务拒绝/自定义文件名入库。
 
 ### 5.2 本地运行（无需飞牛设备）
 
@@ -161,10 +165,12 @@ curl -X POST http://127.0.0.1:18760/app/douyin-audio/api/jobs \
 | 文件接口 `Range: bytes=0-1023` | ✅ 206 Partial Content，`Content-Range` 正确 |
 | 路径穿越 `/app/douyin-audio/..%2f..%2fmanifest` | ✅ 404 |
 | yt-dlp 备用引擎（无 Cookie） | ✅ 正确识别 `Fresh cookies ... needed` 并提示去设置页配置 Cookie |
-| 从 `dist/douyin-audio_1.1.0_x86.fpk` 解包启动再跑真实任务 | ✅ 成功生成 9.2 MB MP3 |
+| 从 `dist/douyin-audio_1.2.0_x86.fpk` 解包启动再跑真实任务 | ✅ 成功生成 9.2 MB MP3 |
 | 授权目录：`POST /api/settings/storage` 选择模拟 NAS 目录 + 子目录 `抖音音频` | ✅ 新任务 MP3 直接落入 `…/vol1/1000/music/抖音音频/`，`job.file_dir` 与文件接口一致（206 正常） |
 | 未授权根目录 / 子目录 `../escape` | ✅ 均 400 拒绝（“该目录未授权”“子文件夹名称不合法”） |
 | 设置弹窗交互（浏览器自动化） | ✅ 列出 2 个保存位置，切换后预览与页脚实时更新，保存提示“保存位置已更新”，无 JS 报错 |
+| 重命名（界面自动化） | ✅ 结果卡片「重命名」→ `old.mp3` 改为 `新名字 测试.mp3`，提示“已重命名为 新名字 测试.mp3”；改成已存在名称时提示“同名文件已存在，请换一个名称” |
+| 自定义文件名（界面自动化） | ✅ 提交时填写「我的自定义名字」，任务 `custom_name` 正确入库 |
 
 **未验证项**：尚未在真实飞牛 fnOS 设备上安装（本机无 fnOS 环境）。装机后请按 §6.3 清单逐项确认。
 
@@ -175,8 +181,8 @@ curl -X POST http://127.0.0.1:18760/app/douyin-audio/api/jobs \
 ```bash
 # 需要：Python 3.10+ 与官方 fnpack（放到 tools/ 或用 FNPACK_BIN 指定路径）
 # 下载：https://developer.fnnas.com/docs/cli/fnpack
-python scripts/build.py --arch x86     # → dist/douyin-audio_1.1.0_x86.fpk
-python scripts/build.py --arch arm     # → dist/douyin-audio_1.1.0_arm.fpk
+python scripts/build.py --arch x86     # → dist/douyin-audio_1.2.0_x86.fpk
+python scripts/build.py --arch arm     # → dist/douyin-audio_1.2.0_arm.fpk
 ```
 
 也可以直接推送 `v*` 标签，由 GitHub Actions（`.github/workflows/release.yml`）在 Ubuntu 上自动跑测试、构建两个架构并发布 Release：
@@ -197,7 +203,7 @@ git push origin v1.1.0
 3. 安装时系统会自动安装依赖 `python312`（若未安装）；安装完成后桌面出现「抖音音频提取」图标；
 4. 首次打开 `http://<NAS>/app/douyin-audio`，粘贴链接即可。
 
-也可用官方 CLI：`appcenter-cli install-fpk dist/douyin-audio_1.1.0_x86.fpk`。
+也可用官方 CLI：`appcenter-cli install-fpk dist/douyin-audio_1.2.0_x86.fpk`。
 
 ### 6.2.1 把文件保存到 NAS 存储空间（授权目录）
 

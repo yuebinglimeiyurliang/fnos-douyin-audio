@@ -8,6 +8,7 @@ For local development (no SOCKET_PATH) it listens on 127.0.0.1:$PORT.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -31,7 +32,7 @@ sys.path.insert(0, str(APP_DIR))
 import douyin  # noqa: E402
 
 APP_NAME = "douyin-audio"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 WWW_DIR = APP_DIR / "www"
 VENDOR_DIR = APP_DIR / "vendor"
@@ -105,10 +106,24 @@ def db_connect() -> sqlite3.Connection:
     return conn
 
 
+@contextlib.contextmanager
+def db_session():
+    """Commit on success, rollback on error, and always close the connection."""
+    conn = db_connect()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def init_storage() -> None:
     for directory in (DATA_DIR, OUTPUT_DIR, TMP_DIR):
         directory.mkdir(parents=True, exist_ok=True)
-    with DB_LOCK, db_connect() as conn:
+    with DB_LOCK, db_session() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(
             """
@@ -128,6 +143,7 @@ def init_storage() -> None:
                 note TEXT NOT NULL DEFAULT '',
                 target_dir TEXT NOT NULL DEFAULT '',
                 file_dir TEXT NOT NULL DEFAULT '',
+                custom_name TEXT NOT NULL DEFAULT '',
                 created_at INTEGER NOT NULL,
                 finished_at INTEGER NOT NULL DEFAULT 0
             )
@@ -138,6 +154,8 @@ def init_storage() -> None:
             conn.execute("ALTER TABLE jobs ADD COLUMN target_dir TEXT NOT NULL DEFAULT ''")
         if "file_dir" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN file_dir TEXT NOT NULL DEFAULT ''")
+        if "custom_name" not in columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN custom_name TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner, created_at DESC)")
         # Jobs interrupted by a previous shutdown cannot be resumed safely.
         conn.execute(
@@ -166,6 +184,7 @@ def row_to_job(row: sqlite3.Row) -> dict:
         "note": row["note"],
         "target_dir": row["target_dir"],
         "file_dir": row["file_dir"],
+        "custom_name": row["custom_name"],
         "created_at": row["created_at"],
         "finished_at": row["finished_at"],
     }
@@ -310,13 +329,13 @@ def storage_payload() -> dict:
 
 
 def get_job(job_id: str):
-    with DB_LOCK, db_connect() as conn:
+    with DB_LOCK, db_session() as conn:
         row = conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     return row_to_job(row) if row else None
 
 
 def list_jobs(owner: str, limit: int = 40) -> list:
-    with DB_LOCK, db_connect() as conn:
+    with DB_LOCK, db_session() as conn:
         rows = conn.execute(
             "SELECT * FROM jobs WHERE owner=? ORDER BY created_at DESC LIMIT ?", (owner, limit)
         ).fetchall()
@@ -324,24 +343,50 @@ def list_jobs(owner: str, limit: int = 40) -> list:
 
 
 def count_active(owner: str) -> int:
-    with DB_LOCK, db_connect() as conn:
+    with DB_LOCK, db_session() as conn:
         row = conn.execute(
             "SELECT COUNT(*) AS c FROM jobs WHERE owner=? AND status IN ('pending','running')", (owner,)
         ).fetchone()
     return int(row["c"])
 
 
-def create_job(owner: str, url: str, mode: str, target_dir: str) -> dict:
+def create_job(owner: str, url: str, mode: str, target_dir: str, custom_name: str = "") -> dict:
     job_id = uuid.uuid4().hex[:16]
     now = int(time.time())
-    with DB_LOCK, db_connect() as conn:
+    with DB_LOCK, db_session() as conn:
         conn.execute(
-            "INSERT INTO jobs (id, owner, url, mode, status, progress, message, target_dir, created_at) "
-            "VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?)",
-            (job_id, owner, url, mode, "排队中…", target_dir, now),
+            "INSERT INTO jobs (id, owner, url, mode, status, progress, message, target_dir, custom_name, created_at) "
+            "VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?)",
+            (job_id, owner, url, mode, "排队中…", target_dir, custom_name, now),
         )
     JOB_QUEUE.put(job_id)
     return get_job(job_id)
+
+
+def rename_job_file(job: dict, new_name: str) -> dict:
+    """Rename an extracted MP3 inside its own output directory."""
+    if job["status"] != "success" or not job["file_name"]:
+        raise douyin.UserError("任务尚未完成，无法重命名")
+    base = douyin.sanitize_filename(new_name)
+    if not base:
+        raise douyin.UserError("文件名不能为空，请使用字母、数字或中文")
+    base_dir = Path(validate_existing_dir(job.get("file_dir") or str(OUTPUT_DIR)))
+    old_path = base_dir / os.path.basename(job["file_name"])
+    if not old_path.is_file():
+        raise douyin.UserError("文件已不存在（可能已被移动或删除）")
+    target_name = base + ".mp3"
+    if target_name == old_path.name:
+        return job
+    new_path = base_dir / target_name
+    if new_path.exists() and target_name.lower() != old_path.name.lower():
+        raise douyin.UserError("同名文件已存在，请换一个名称")
+    try:
+        os.replace(old_path, new_path)
+    except OSError as exc:
+        raise douyin.UserError(f"重命名失败：{exc}") from exc
+    update_job(job["id"], file_name=target_name)
+    log(f"job {job['id']} renamed {old_path.name} -> {target_name}")
+    return get_job(job["id"])
 
 
 def update_job(job_id: str, **fields) -> None:
@@ -349,7 +394,7 @@ def update_job(job_id: str, **fields) -> None:
         return
     columns = ", ".join(f"{key}=?" for key in fields)
     values = list(fields.values()) + [job_id]
-    with DB_LOCK, db_connect() as conn:
+    with DB_LOCK, db_session() as conn:
         conn.execute(f"UPDATE jobs SET {columns} WHERE id=?", values)
 
 
@@ -391,6 +436,7 @@ def run_job(job_id: str) -> None:
             ffmpeg=FFMPEG,
             ytdlp_dir=YTDLP_DIR,
             cookie_file=COOKIE_FILE,
+            filename_hint=job.get("custom_name") or "",
             progress_cb=progress,
             log=log,
         )
@@ -639,8 +685,23 @@ class Handler(BaseHTTPRequestHandler):
             except douyin.UserError as exc:
                 self._error(400, str(exc))
                 return
-            job = create_job(self._owner(), url_text[:4096], mode, target_dir)
+            custom_name = douyin.sanitize_filename(str(data.get("filename") or ""))
+            job = create_job(self._owner(), url_text[:4096], mode, target_dir, custom_name)
             self._json(202, {"ok": True, "job": job})
+            return
+        match = re.fullmatch(r"/api/jobs/([a-f0-9]{16})/rename", path)
+        if match:
+            job = get_job(match.group(1))
+            if not job or not self._can_access(job):
+                self._error(404, "任务不存在")
+                return
+            data = self._read_json()
+            try:
+                job = rename_job_file(job, str(data.get("name") or ""))
+            except douyin.UserError as exc:
+                self._error(400, str(exc))
+                return
+            self._json(200, {"ok": True, "job": job})
             return
         if path == "/api/settings/storage":
             data = self._read_json()

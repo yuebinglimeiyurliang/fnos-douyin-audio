@@ -133,6 +133,13 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
 .field textarea:focus{border-color:var(--accent);background:var(--card)}
 .text-input{width:100%;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card-2);color:var(--text);font-size:13px;outline:none}
 .text-input:focus{border-color:var(--accent);background:var(--card)}
+.filename-row{display:flex;align-items:center;gap:10px;margin-top:12px}
+.filename-row .subdir-label{flex:0 0 auto}
+.filename-box{flex:1;display:flex;align-items:center;min-width:0}
+.filename-box .text-input{border-radius:10px 0 0 10px;border-right:0;flex:1;min-width:0}
+.filename-ext{padding:9px 12px;border:1px solid var(--line);border-left:0;border-radius:0 10px 10px 0;background:var(--card-2);color:var(--muted);font-size:13px;white-space:nowrap}
+.rename-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rename-row .text-input{flex:1;min-width:160px}
 .dir-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
 .dir-option{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--card-2);cursor:pointer;transition:border-color .15s,background .15s}
 .dir-option:hover{border-color:var(--muted)}
@@ -192,6 +199,13 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
     <section class="card">
       <label class="label" for="shareInput">抖音分享链接或整段分享文案</label>
       <textarea id="shareInput" rows="3" spellcheck="false" placeholder="例如：7.43 复制打开抖音，看看【某某的作品】…… https://v.douyin.com/xxxxx/"></textarea>
+      <div class="filename-row">
+        <span class="subdir-label">文件名</span>
+        <div class="filename-box">
+          <input class="text-input" id="filenameInput" type="text" spellcheck="false" maxlength="80" placeholder="可选：保存前自定义文件名，留空自动使用作品标题">
+          <span class="filename-ext">.mp3</span>
+        </div>
+      </div>
       <div class="row">
         <div class="seg" id="modeSeg" role="radiogroup" aria-label="音频类型">
           <button class="seg-btn active" type="button" data-mode="full">完整音轨 <span>推荐</span></button>
@@ -365,6 +379,50 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
     return null;
   }
 
+  function openRenameEditor(player, actions, job) {
+    var current = String(job.file_name || "").replace(/\.mp3$/i, "");
+    var row = el("div", "rename-row");
+    var input = document.createElement("input");
+    input.className = "text-input";
+    input.type = "text";
+    input.maxLength = 80;
+    input.value = current;
+    input.setAttribute("aria-label", "新的文件名");
+    var ext = el("span", "filename-ext", ".mp3");
+    var save = el("button", "primary", "保存名称");
+    save.type = "button";
+    var cancel = el("button", "ghost", "取消");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { renderActive(); });
+    save.addEventListener("click", function () {
+      var name = input.value.trim();
+      if (!name) { toast("文件名不能为空"); input.focus(); return; }
+      save.disabled = true;
+      api("api/jobs/" + job.id + "/rename", { method: "POST", body: { name: name } }).then(function (data) {
+        var updated = data.job;
+        for (var i = 0; i < state.jobs.length; i++) {
+          if (state.jobs[i].id === updated.id) state.jobs[i] = updated;
+        }
+        toast("已重命名为 " + updated.file_name);
+        renderHistory();
+        renderActive();
+      }).catch(function (err) {
+        save.disabled = false;
+        toast(err.message || "重命名失败");
+      });
+    });
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); save.click(); }
+    });
+    row.appendChild(input);
+    row.appendChild(ext);
+    row.appendChild(save);
+    row.appendChild(cancel);
+    player.replaceChild(row, actions);
+    input.focus();
+    input.select();
+  }
+
   function renderActive() {
     var card = $("activeCard");
     var job = state.activeId ? findJob(state.activeId) : null;
@@ -464,6 +522,10 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
       }
     });
     actions.appendChild(copy);
+    var renameBtn = el("button", "ghost", "重命名");
+    renameBtn.type = "button";
+    renameBtn.addEventListener("click", function () { openRenameEditor(player, actions, job); });
+    actions.appendChild(renameBtn);
     player.appendChild(actions);
     if (job.file_dir) player.appendChild(el("div", "hint", "保存位置：" + job.file_dir));
     card.appendChild(player);
@@ -498,6 +560,7 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
       var metaParts = [modeLabel(job.mode), statusLabel(job)];
       if (job.status === "success") {
         if (job.author) metaParts.splice(1, 0, job.author);
+        if (job.file_name) metaParts.push(job.file_name);
         if (job.file_size) metaParts.push(formatSize(job.file_size));
       } else if (job.status === "running" && job.progress) {
         metaParts[1] = "处理中 " + job.progress + "%";
@@ -557,8 +620,10 @@ footer code{background:var(--card);border:1px solid var(--line);padding:1px 6px;
     var btn = $("btnSubmit");
     btn.disabled = true;
     $("btnSubmitText").textContent = "提交中…";
-    api("api/jobs", { method: "POST", body: { url: text, mode: state.mode } }).then(function (data) {
+    var customName = $("filenameInput").value.trim();
+    api("api/jobs", { method: "POST", body: { url: text, mode: state.mode, filename: customName } }).then(function (data) {
       input.value = "";
+      $("filenameInput").value = "";
       state.activeId = data.job.id;
       state.jobs.unshift(data.job);
       renderHistory();
