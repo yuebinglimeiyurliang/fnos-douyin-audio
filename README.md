@@ -62,7 +62,7 @@ server.py（stdlib HTTP，线程化）
 | 规范项 | 本应用实现 |
 |---|---|
 | 包结构 | `manifest`、`ICON.PNG`、`ICON_256.PNG`、`app/`、`cmd/`、`config/`、`wizard/`，由官方 `fnpack 1.3.4 build --nosign` 生成 |
-| `manifest` | `appname=douyin-audio`、`version=1.1.0`、`source=thirdparty`、`platform=x86/arm`（按架构分别打包）、`desktop_uidir=ui`、`desktop_applaunchname=douyin-audio.main`、`os_min_version=1.1.3100`、`install_dep_apps=python312`、`ctl_stop=true`、`checkport=false`、`disable_authorization_path=false`（开放应用设置中的授权目录） |
+| `manifest` | `appname=douyin-audio`、`version=1.2.0`、`source=thirdparty`、`platform=x86/arm`（按架构分别打包）、`desktop_uidir=ui`、`desktop_applaunchname=douyin-audio.main`、`os_min_version=1.1.3100`、`install_dep_apps=python312`、`ctl_stop=true`、`checkport=false`、`disable_authorization_path=false`（开放应用设置中的授权目录） |
 | 权限 `config/privilege` | `run-as: package`，专用用户/组 `douyin-audio`，全程非 root |
 | 资源 `config/resource` | `data-share: douyin-audio`（唯一共享目录，用户可见） |
 | 入口 `app/ui/config` | 统一网关入口：`type=iframe`、`gatewayPrefix=/app/douyin-audio`、`gatewaySocket=app.sock`、`url=/app/douyin-audio`、`allUsers=true` |
@@ -188,8 +188,8 @@ python scripts/build.py --arch arm     # → dist/douyin-audio_1.2.0_arm.fpk
 也可以直接推送 `v*` 标签，由 GitHub Actions（`.github/workflows/release.yml`）在 Ubuntu 上自动跑测试、构建两个架构并发布 Release：
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 脚本会：校验/下载对应架构的 vendor 工具 → 复制 `fnos/` 到 `build/staging` → 改写 `manifest.platform` → 调 `fnpack build --nosign` → 修正 `cmd/*` 与 `vendor/bin/ffmpeg` 为 0755 并重算 `checksum` → 校验包结构 → 复制到 `dist/` 并更新 `SHA256SUMS.txt`。
